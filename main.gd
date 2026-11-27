@@ -1,0 +1,328 @@
+extends Control
+
+const Art := preload("res://art.gd")
+const GOLD := Color("#ffca70")
+const PAPER := Color("#fff2d4")
+const MINT := Color("#a4d9b8")
+const MUTED := Color("#9fbbb0")
+const INK := Color("#102b25")
+const DISPLAY := preload("res://display.ttf")
+
+var row: BoxContainer
+var stage: Control
+var panel: PanelContainer
+var editor: TextEdit
+var count_label: Label
+var badge: Label
+var title: Label
+var detail: Label
+var primary: Button
+var secondary: Button
+var reset_button: Button
+var overlay: ConfirmationDialog
+var roster := PackedStringArray()
+var draw_order: Array[int] = []
+var turn := 0
+var phase := "setup"
+var png := PackedByteArray()
+var roster_draft := ""
+
+func style(fill: Color, border: Color, radius: int, horizontal: float = 0, vertical: float = 0) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = border
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(radius)
+	box.content_margin_left = horizontal
+	box.content_margin_right = horizontal
+	box.content_margin_top = vertical
+	box.content_margin_bottom = vertical
+	return box
+
+func label(parent: Node, value: String, font_size: int, color: Color, display: bool = false) -> Label:
+	var node := Label.new()
+	node.text = value
+	node.add_theme_font_size_override("font_size", font_size)
+	node.add_theme_color_override("font_color", color)
+	if display:
+		node.add_theme_font_override("font", DISPLAY)
+	parent.add_child(node)
+	return node
+
+func button(parent: Node, caption: String, action: Callable, prominent: bool = false) -> Button:
+	var node := Button.new()
+	node.text = caption
+	node.custom_minimum_size.y = 45
+	node.add_theme_font_size_override("font_size", 19)
+	node.add_theme_color_override("font_color", INK if prominent else PAPER)
+	node.add_theme_color_override("font_hover_color", INK if prominent else PAPER)
+	node.add_theme_color_override("font_pressed_color", INK if prominent else PAPER)
+	node.add_theme_stylebox_override("normal", style(GOLD if prominent else Color("#173a31"), Color("#537764"), 10, 14, 4))
+	node.add_theme_stylebox_override("hover", style(Color("#ffe2a8") if prominent else Color("#265345"), GOLD, 10, 14, 4))
+	node.add_theme_stylebox_override("pressed", style(Color("#e2a84e") if prominent else Color("#102b25"), GOLD, 10, 14, 4))
+	node.add_theme_stylebox_override("disabled", style(Color("#264238"), Color("#345649"), 10, 14, 4))
+	node.pressed.connect(action)
+	parent.add_child(node)
+	return node
+
+func _ready() -> void:
+	var background := ColorRect.new()
+	background.color = Color("#0a211c")
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 16)
+	add_child(page)
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.offset_left = 26
+	page.offset_right = -26
+	page.offset_top = 18
+	page.offset_bottom = -18
+
+	var header := HBoxContainer.new()
+	page.add_child(header)
+	var brand := label(header, "✦   NORTH POLE POST", 20, GOLD, true)
+	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_button = button(header, "Restart", func(): overlay.popup_centered())
+	reset_button.hide()
+
+	row = BoxContainer.new()
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 16)
+	page.add_child(row)
+
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", style(Color("#102f28"), Color("#42614f"), 19, 13, 13))
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_child(frame)
+	var hero := VBoxContainer.new()
+	hero.add_theme_constant_override("separation", 10)
+	frame.add_child(hero)
+	stage = Art.new()
+	stage.clip_contents = true
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hero.add_child(stage)
+	var machine := label(hero, "✦   THE PRESENT-O-MATIC   ✦", 16, MINT)
+	machine.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	panel = PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_stretch_ratio = .84
+	panel.add_theme_stylebox_override("panel", style(Color("#142e27"), Color("#42614f"), 19, 24, 19))
+	row.add_child(panel)
+	var body := VBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	body.add_theme_constant_override("separation", 9)
+	panel.add_child(body)
+
+	badge = label(body, "", 16, GOLD)
+	title = label(body, "", 39, PAPER, true)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail = label(body, "", 18, MUTED)
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	editor = TextEdit.new()
+	editor.placeholder_text = "One name per line\nMaya\nJordan\nSam"
+	editor.custom_minimum_size.y = 128
+	editor.add_theme_font_size_override("font_size", 20)
+	editor.add_theme_stylebox_override("normal", style(Color("#0a231c"), Color("#60816b"), 9, 12, 8))
+	editor.add_theme_stylebox_override("focus", style(Color.TRANSPARENT, GOLD, 9, 12, 8))
+	editor.text_changed.connect(update_count)
+	body.add_child(editor)
+	count_label = label(body, "", 16, MINT)
+	primary = button(body, "", advance, true)
+	secondary = button(body, "Share gift card", share_card)
+	var footer := label(page, "SECRET SANTA  /  ONE DEVICE, PASS IT AROUND", 15, MUTED)
+	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	overlay = ConfirmationDialog.new()
+	overlay.title = "Restart the draw?"
+	overlay.dialog_text = "The current matches will be discarded."
+	overlay.ok_button_text = "Restart"
+	overlay.confirmed.connect(reset)
+	add_child(overlay)
+	resized.connect(layout)
+	layout()
+	show_setup()
+
+func layout() -> void:
+	row.vertical = size.x < 850
+	stage.custom_minimum_size.y = 145 if row.vertical else 300
+
+func names_from_input() -> PackedStringArray:
+	var names := PackedStringArray()
+	for line in editor.text.split("\n"):
+		var name_text := line.strip_edges()
+		if not name_text.is_empty():
+			names.append(name_text)
+	return names
+
+func update_count() -> void:
+	var names := names_from_input()
+	var seen := {}
+	var problem := ""
+	for name_text in names:
+		var normalized := name_text.to_lower()
+		if seen.has(normalized):
+			problem = "Use different names, like Sam K. and Sam T."
+			break
+		if name_text.length() > 36:
+			problem = "Keep each name to 36 characters or fewer."
+			break
+		seen[normalized] = true
+	if names.size() > 60:
+		problem = "Use up to 60 names per draw."
+	count_label.text = "%d players • 2 minimum" % names.size() if problem.is_empty() else problem
+	count_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	primary.disabled = names.size() < 2 or not problem.is_empty()
+
+func show_setup() -> void:
+	phase = "setup"
+	badge.text = "SECRET SANTA  /  LOBBY"
+	title.text = "The Christmas\nName Draw"
+	detail.text = "Add your crew, then pass the device around. Everyone gets a secret match."
+	editor.show()
+	editor.text = roster_draft
+	count_label.show()
+	primary.text = "Start the draw"
+	secondary.hide()
+	reset_button.hide()
+	update_count()
+
+func make_matches(player_count: int) -> Array[int]:
+	# Reject shuffles with a self-match so all valid assignments are equally likely.
+	var matches: Array[int] = []
+	for i in range(player_count):
+		matches.append(i)
+	while true:
+		matches.shuffle()
+		var valid := true
+		for i in range(player_count):
+			if matches[i] == i:
+				valid = false
+				break
+		if valid:
+			return matches
+	return matches
+
+func show_turn() -> void:
+	phase = "pass"
+	stage.reveal = false
+	stage.burst = -1.0
+	badge.text = "PLAYER %02d / %02d" % [turn + 1, roster.size()]
+	title.text = roster[turn] + "’s turn"
+	detail.text = "Hand the device to " + roster[turn] + " before opening the present."
+	primary.text = "Open my present"
+	primary.disabled = false
+	secondary.hide()
+	primary.grab_focus()
+
+func advance() -> void:
+	match phase:
+		"setup":
+			roster_draft = editor.text
+			roster = names_from_input()
+			draw_order = make_matches(roster.size())
+			editor.hide()
+			count_label.hide()
+			reset_button.show()
+			show_turn()
+		"pass":
+			open_present()
+		"result":
+			png.clear()
+			turn += 1
+			if turn < roster.size():
+				show_turn()
+			else:
+				phase = "done"
+				stage.reveal = false
+				stage.burst = -1
+				badge.text = "DRAW COMPLETE"
+				title.text = "All wrapped up!"
+				detail.text = "Everyone has a match. Happy gifting!"
+				secondary.hide()
+				primary.text = "Back to lobby"
+		"done":
+			reset()
+
+func open_present() -> void:
+	phase = "opening"
+	primary.disabled = true
+	reset_button.disabled = true
+	detail.text = "The Present-o-Matic is shaking things up…"
+	var shake := create_tween()
+	shake.tween_property(stage, "opening", 1.0, .72)
+	await shake.finished
+	stage.opening = 0.0
+	stage.reveal = true
+	stage.burst = 0.0
+	var recipient := roster[draw_order[turn]]
+	badge.text = "YOUR SECRET MATCH"
+	title.text = recipient
+	detail.text = "You're shopping for " + recipient + ". Share the card privately or hide your match before passing the device."
+	primary.text = "Hide my match"
+	primary.disabled = false
+	phase = "result"
+	secondary.disabled = true
+	secondary.show()
+	primary.grab_focus()
+	var current_turn := turn
+	var card_bytes := await make_card(roster[turn], recipient)
+	if phase == "result" and current_turn == turn:
+		png = card_bytes
+		secondary.disabled = png.is_empty()
+	reset_button.disabled = false
+
+func make_card(giver: String, recipient: String) -> PackedByteArray:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(720, 540)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(viewport)
+	var card := Art.new()
+	card.card = true
+	card.giver = giver
+	card.recipient = recipient
+	card.size = Vector2(viewport.size)
+	viewport.add_child(card)
+	await RenderingServer.frame_post_draw
+	var card_image := viewport.get_texture().get_image()
+	viewport.queue_free()
+	return card_image.save_png_to_buffer()
+
+func share_card() -> void:
+	if png.is_empty():
+		return
+	if OS.has_feature("web"):
+		var browser := JavaScriptBridge.get_interface("window")
+		browser.shareNorthPoleCard(Marshalls.raw_to_base64(png))
+	else:
+		var picker := FileDialog.new()
+		picker.title = "Save your gift card"
+		picker.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+		picker.access = FileDialog.ACCESS_FILESYSTEM
+		picker.filters = PackedStringArray(["*.png ; PNG image"])
+		picker.current_file = "north-pole-gift-card.png"
+		var image_bytes := png.duplicate()
+		picker.file_selected.connect(func(path: String):
+			var file := FileAccess.open(path, FileAccess.WRITE)
+			if file:
+				file.store_buffer(image_bytes)
+			else:
+				detail.text = "Couldn’t save the card. Choose another location."
+			picker.queue_free())
+		picker.canceled.connect(picker.queue_free)
+		add_child(picker)
+		picker.popup_centered_ratio(.65)
+
+func reset() -> void:
+	png.clear()
+	turn = 0
+	roster.clear()
+	draw_order.clear()
+	stage.reveal = false
+	stage.burst = -1
+	show_setup()
