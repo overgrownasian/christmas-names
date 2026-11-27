@@ -524,14 +524,12 @@ func open_present() -> void:
 	stage.recipient = recipient
 	stage.reveal = true
 	stage.burst = 0.0
-	title.text = recipient
+	detail.text = "%s is shopping for %s" % [roster[turn], recipient]
 	if public_draw:
 		badge.text = "PUBLIC MATCH  /  %02d OF %02d" % [turn + 1, roster.size()]
-		detail.text = "%s is shopping for %s." % [roster[turn], recipient]
 		primary.text = "Reveal next match" if turn + 1 < roster.size() else "Finish draw"
 	else:
 		badge.text = "YOUR SECRET MATCH"
-		detail.text = "You're shopping for " + recipient + ". Share the card privately or hide your match before passing the device."
 		primary.text = "Hide my match"
 	primary.disabled = false
 	phase = "result"
