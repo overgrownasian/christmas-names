@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>$GODOT_PROJECT_NAME</title>
+	<style>
+		html, body, #canvas { margin: 0; padding: 0; border: 0; }
+		body { background: #0a211c; overflow: hidden; touch-action: none; }
+		#canvas { display: block; }
+		#canvas:focus { outline: none; }
+		[hidden] { display: none !important; }
+
+		#loading-screen {
+			position: fixed;
+			inset: 0;
+			display: grid;
+			place-items: center;
+			overflow: hidden;
+			isolation: isolate;
+			background: radial-gradient(ellipse at 50% 38%, #245548, #0a211c 75%);
+			color: #fff2d4;
+			text-align: center;
+			font: 1rem system-ui, sans-serif;
+		}
+
+		#loading-screen::before, #loading-screen::after {
+			content: "";
+			position: absolute;
+			inset: -170px 0 0;
+			z-index: -1;
+			pointer-events: none;
+			background-image:
+				radial-gradient(circle at 19px 30px, #fff2d4 1.4px, transparent 2px),
+				radial-gradient(circle at 96px 105px, #fff2d4 1px, transparent 1.7px),
+				radial-gradient(circle at 61px 59px, #fff2d4 1.8px, transparent 2.5px);
+			background-size: 137px 170px;
+			opacity: .6;
+			animation: snowfall 8s linear infinite;
+		}
+
+		#loading-screen::after {
+			opacity: .25;
+			background-position: 65px 83px;
+			animation-duration: 14s;
+		}
+
+		.loading-panel {
+			box-sizing: border-box;
+			width: min(28rem, calc(100% - 2rem));
+			padding: clamp(1.25rem, 5vw, 2.5rem);
+			border: 1px solid #6a9380;
+			border-radius: 1.25rem;
+			background: #102b25;
+			box-shadow: 0 20px 60px #05191199;
+		}
+
+		.present {
+			position: relative;
+			width: 7rem;
+			height: 7rem;
+			margin: 0 auto 1.2rem;
+			animation: present-bob 2s ease-in-out infinite;
+		}
+
+		.present-bow::before, .present-bow::after {
+			content: "";
+			position: absolute;
+			top: .25rem;
+			left: 1.65rem;
+			width: 1.65rem;
+			height: 1.3rem;
+			border: .28rem solid #ffca70;
+			border-radius: 60% 45% 60% 45%;
+			transform: rotate(30deg);
+		}
+
+		.present-bow::after { left: 3.4rem; transform: scaleX(-1) rotate(30deg); }
+
+		.present-box, .present-lid {
+			position: absolute;
+			background: linear-gradient(90deg, transparent 40%, #ffca70 40% 60%, transparent 60%);
+		}
+
+		.present-box {
+			inset: 2.45rem .35rem 0;
+			border-radius: 0 0 .4rem .4rem;
+			background-color: #e75e53;
+			box-shadow: inset -.7rem 0 #9b302f44, 0 .35rem #071b16;
+		}
+
+		.present-lid {
+			inset: 1.85rem 0 auto;
+			height: 1.5rem;
+			border-radius: .25rem;
+			background-color: #ff7969;
+			box-shadow: inset 0 .15rem #ffb29c, 0 .16rem #a63835;
+		}
+
+		.loading-panel h1 {
+			margin: 0 0 .5rem;
+			font: 700 clamp(1.9rem, 7vw, 3rem)/1.08 Georgia, serif;
+		}
+
+		.loading-panel p { margin: .75rem 0; color: #a4d9b8; }
+		#loading-progress {
+			width: 100%;
+			height: .9rem;
+			margin-top: .35rem;
+			accent-color: #ffca70;
+		}
+
+		#loading-error { color: #ffcfb9; overflow-wrap: anywhere; white-space: pre-line; }
+		@keyframes snowfall { to { transform: translateY(170px); } }
+		@keyframes present-bob { 50% { transform: translateY(-.35rem) rotate(-4deg); } }
+
+		@media (max-height: 360px) {
+			.present { display: none; }
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			#loading-screen::before, #loading-screen::after, .present { animation: none; }
+		}
+	</style>
+	$GODOT_HEAD_INCLUDE
+	<script defer src="$GODOT_URL"></script>
+</head>
+<body>
+	<canvas id="canvas">This game needs a browser that supports canvas.</canvas>
+	<div id="loading-screen">
+		<section class="loading-panel" aria-labelledby="loading-title">
+			<div class="present" aria-hidden="true">
+				<div class="present-bow"></div><div class="present-box"></div><div class="present-lid"></div>
+			</div>
+			<h1 id="loading-title">$GODOT_PROJECT_NAME</h1>
+			<p id="loading-message">Getting the presents ready…</p>
+			<progress id="loading-progress" aria-label="Game loading progress"></progress>
+			<p id="loading-error" role="alert" hidden></p>
+			<noscript><p>JavaScript is required to play.</p></noscript>
+		</section>
+	</div>
+	<script>
+		const GODOT_CONFIG = $GODOT_CONFIG;
+		const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+		window.addEventListener("DOMContentLoaded", async () => {
+			const screen = document.getElementById("loading-screen");
+			const progress = document.getElementById("loading-progress");
+			const message = document.getElementById("loading-message");
+			const error = document.getElementById("loading-error");
+
+			try {
+				if (typeof Engine === "undefined") {
+					throw new Error("The game files couldn’t load. Reload the page to try again.");
+				}
+				const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+				if (missing.length) {
+					throw new Error("This browser is missing features the game needs:\n" + missing.join("\n"));
+				}
+				const engine = new Engine(GODOT_CONFIG);
+				await engine.startGame({
+					onProgress(current, total) {
+						if (total > 0) {
+							progress.max = total;
+							progress.value = current;
+							if (current >= total) message.textContent = "Opening the workshop…";
+						} else {
+							progress.removeAttribute("value");
+						}
+					},
+				});
+				screen.remove();
+			} catch (reason) {
+				console.error(reason);
+				message.hidden = true;
+				progress.hidden = true;
+				error.hidden = false;
+				error.textContent = reason instanceof Error ? reason.message : String(reason);
+			}
+		}, { once: true });
+	</script>
+</body>
+</html>
