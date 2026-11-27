@@ -1,11 +1,9 @@
 (() => {
-	const filename = "north-pole-gift-card.png";
-
 	function download(file) {
 		const url = URL.createObjectURL(file);
 		const link = document.createElement("a");
 		link.href = url;
-		link.download = filename;
+		link.download = file.name;
 		document.body.append(link);
 		link.click();
 		link.remove();
@@ -16,7 +14,7 @@
 		const dialog = document.createElement("dialog");
 		dialog.style.cssText = "color:#fff2d4;background:#142e27;border:1px solid #a4d9b8;border-radius:16px;padding:24px;font:17px system-ui;max-width:calc(100vw - 3rem)";
 		const title = document.createElement("h2");
-		title.textContent = "Your Secret Santa card";
+		title.textContent = payload.title;
 		dialog.setAttribute("aria-labelledby", "share-heading");
 		title.id = "share-heading";
 		title.style.marginTop = "0";
@@ -46,10 +44,14 @@
 		dialog.showModal();
 	}
 
-	window.shareNorthPoleCard = (base64) => {
+	window.shareNorthPoleCard = (
+		base64,
+		filename = "north-pole-gift-card.png",
+		title = "Your Secret Santa card",
+	) => {
 		const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
 		const file = new File([bytes], filename, { type: "image/png" });
-		const payload = { files: [file], title: "Your Secret Santa card" };
+		const payload = { files: [file], title };
 
 		if (!navigator.canShare?.({ files: [file] })) {
 			download(file);

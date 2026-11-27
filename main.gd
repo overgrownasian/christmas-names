@@ -25,6 +25,8 @@ var reset_button: Button
 var organizer_button: Button
 var organizer_dialog: AcceptDialog
 var organizer_matches: TextEdit
+var organizer_share_button: Button
+var organizer_png := PackedByteArray()
 var public_toggle: CheckButton
 var footer: Label
 var public_draw := false
@@ -190,6 +192,8 @@ func _ready() -> void:
 	organizer_matches.add_theme_font_size_override("font_size", 19)
 	organizer_matches.add_theme_stylebox_override("read_only", style(Color("#0a231c"), Color("#60816b"), 9, 12, 8))
 	organizer_dialog.add_child(organizer_matches)
+	organizer_share_button = organizer_dialog.add_button("Share image", true)
+	organizer_share_button.pressed.connect(share_organizer_card)
 	add_child(organizer_dialog)
 	resized.connect(layout)
 	layout()
@@ -348,6 +352,16 @@ func show_organizer_matches() -> void:
 	organizer_matches.set_caret_line(0)
 	organizer_matches.set_caret_column(0)
 	organizer_dialog.popup_centered_ratio(.78)
+	organizer_share_button.disabled = organizer_png.is_empty()
+	if organizer_png.is_empty():
+		var card := Art.new()
+		card.match_givers = roster.duplicate()
+		card.match_recipients = draw_order.duplicate()
+		var height := Art.MATCH_CARD_HEADER + Art.MATCH_ROW_HEIGHT * roster.size() + 44
+		var image_bytes := await render_card(card, Vector2i(1024, height))
+		if phase == "done":
+			organizer_png = image_bytes
+			organizer_share_button.disabled = organizer_png.is_empty()
 
 func open_present() -> void:
 	if phase != "pass":
@@ -387,15 +401,18 @@ func open_present() -> void:
 	reset_button.disabled = false
 
 func make_card(giver: String, recipient: String) -> PackedByteArray:
-	var viewport := SubViewport.new()
-	viewport.size = Vector2i(720, 540)
-	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	add_child(viewport)
 	var card := Art.new()
-	card.card = true
 	card.giver = giver
 	card.recipient = recipient
-	card.size = Vector2(viewport.size)
+	return await render_card(card, Vector2i(720, 540))
+
+func render_card(card: Control, dimensions: Vector2i) -> PackedByteArray:
+	var viewport := SubViewport.new()
+	viewport.size = dimensions
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(viewport)
+	card.card = true
+	card.size = Vector2(dimensions)
 	viewport.add_child(card)
 	await RenderingServer.frame_post_draw
 	var card_image := viewport.get_texture().get_image()
@@ -403,33 +420,41 @@ func make_card(giver: String, recipient: String) -> PackedByteArray:
 	return card_image.save_png_to_buffer()
 
 func share_card() -> void:
-	if png.is_empty():
+	share_png(png, "north-pole-gift-card.png", "Your Secret Santa card", self)
+
+func share_organizer_card() -> void:
+	if phase == "done":
+		share_png(organizer_png, "north-pole-organizer-matches.png", "Christmas organizer matches", organizer_dialog)
+
+func share_png(image_bytes: PackedByteArray, filename: String, caption: String, parent: Node) -> void:
+	if image_bytes.is_empty():
 		return
 	if OS.has_feature("web"):
 		var browser := JavaScriptBridge.get_interface("window")
-		browser.shareNorthPoleCard(Marshalls.raw_to_base64(png))
+		browser.shareNorthPoleCard(Marshalls.raw_to_base64(image_bytes), filename, caption)
 	else:
 		var picker := FileDialog.new()
-		picker.title = "Save your gift card"
+		picker.title = "Save " + caption
 		picker.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 		picker.access = FileDialog.ACCESS_FILESYSTEM
 		picker.filters = PackedStringArray(["*.png ; PNG image"])
-		picker.current_file = "north-pole-gift-card.png"
-		var image_bytes := png.duplicate()
+		picker.current_file = filename
+		var bytes_to_save := image_bytes.duplicate()
 		picker.file_selected.connect(func(path: String):
 			var file := FileAccess.open(path, FileAccess.WRITE)
 			if file:
-				file.store_buffer(image_bytes)
+				file.store_buffer(bytes_to_save)
 			else:
-				detail.text = "Couldn’t save the card. Choose another location."
+				detail.text = "Couldn’t save the image. Choose another location."
 			picker.queue_free())
 		picker.canceled.connect(picker.queue_free)
-		add_child(picker)
+		parent.add_child(picker)
 		picker.popup_centered_ratio(.65)
 
 func reset() -> void:
 	organizer_dialog.hide()
 	organizer_matches.clear()
+	organizer_png.clear()
 	png.clear()
 	turn = 0
 	roster.clear()

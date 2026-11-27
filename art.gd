@@ -5,6 +5,8 @@ const PAPER := Color("#fff2d4")
 const GOLD := Color("#ffca70")
 const MINT := Color("#a4d9b8")
 const RED := Color("#ec5d50")
+const MATCH_ROW_HEIGHT := 43
+const MATCH_CARD_HEADER := 190
 const FONT := preload("res://display.ttf")
 
 var elapsed := 0.0
@@ -14,6 +16,8 @@ var reveal := false
 var card := false
 var recipient := ""
 var giver := ""
+var match_givers := PackedStringArray()
+var match_recipients: Array[int] = []
 
 func _process(delta: float) -> void:
 	if card:
@@ -52,7 +56,7 @@ func gift(at: Vector2, scale_factor: float, angle: float, lift: float) -> void:
 	draw_line(Vector2(-107,-82),Vector2(107,-82),Color("#ffad90"),2,true)
 
 func fitted_font_size(value: String, font_size: int, max_width: float) -> int:
-	while font_size > 12 and FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > max_width:
+	while font_size > 8 and FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > max_width:
 		font_size -= 1
 	return font_size
 
@@ -105,6 +109,32 @@ func landscape() -> void:
 			var half_width := height * (.20 + tier * .05)
 			poly([[x,top],[x-half_width,top+height*.49],[x+half_width,top+height*.49]], Color("#0b2420"))
 
+func draw_match_card() -> void:
+	draw_rect(Rect2(Vector2(22, 22), size - Vector2(44, 44)), GOLD, false, 2)
+	gift(Vector2(size.x - 105, 97), .42, -.10, 12)
+	for point in [Vector2(size.x - 169, 57), Vector2(size.x - 54, 50), Vector2(size.x - 49, 123)]:
+		sparkle(point, 8, GOLD)
+	draw_set_transform(Vector2.ZERO)
+	draw_string(FONT, Vector2(48, 66), "NORTH POLE POST", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, GOLD)
+	draw_string(FONT, Vector2(48, 119), "Christmas Matches", HORIZONTAL_ALIGNMENT_LEFT, -1, 44, PAPER)
+	draw_string(FONT, Vector2(58, 172), "GIVER", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, MINT)
+	draw_string(FONT, Vector2(size.x / 2 + 40, 172), "RECIPIENT", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, MINT)
+	var column_width := size.x / 2 - 100
+	for i in range(match_givers.size()):
+		var top := float(MATCH_CARD_HEADER + MATCH_ROW_HEIGHT * i)
+		var fill := Color("#0b2520") if i % 2 == 0 else Color("#174038")
+		draw_rect(Rect2(44, top, size.x - 88, MATCH_ROW_HEIGHT), fill)
+		var from_name := match_givers[i]
+		var to_name := match_givers[match_recipients[i]]
+		draw_match_name(from_name, Vector2(58, top), column_width)
+		draw_match_name(to_name, Vector2(size.x / 2 + 40, top), column_width)
+		draw_string(FONT, Vector2(size.x / 2 - 10, top + 28), "→", HORIZONTAL_ALIGNMENT_LEFT, -1, 23, GOLD)
+
+func draw_match_name(value: String, at: Vector2, column_width: float) -> void:
+	var font_size := fitted_font_size(value, 28, column_width)
+	at.y += (MATCH_ROW_HEIGHT - FONT.get_height(font_size)) * .5 + FONT.get_ascent(font_size)
+	draw_string(FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, column_width, font_size, PAPER)
+
 func gift_scale() -> float:
 	return clampf(size.y / 365.0, .48, 1.26)
 
@@ -121,6 +151,9 @@ func _draw() -> void:
 		var x := fposmod(i * 71.381, size.x)
 		var y := fposmod(i * 53.157 + elapsed * (8 + i % 5 * 3), size.y)
 		draw_circle(Vector2(x,y), 1.3 + i % 3 * .55, Color(.73,.9,.8,.18 + i % 4 * .08))
+	if card and not match_givers.is_empty():
+		draw_match_card()
+		return
 	if card:
 		draw_rect(Rect2(Vector2(22,22),size - Vector2(44,44)), GOLD, false, 2)
 		centered("NORTH POLE POST", 48, 25, GOLD)
