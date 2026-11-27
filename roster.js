@@ -52,6 +52,7 @@
 		dialog.append(form);
 
 		const visibleArea = window.visualViewport;
+		const previousTouchAction = document.body.style.touchAction;
 		function fitAboveKeyboard() {
 			const height = visibleArea?.height ?? window.innerHeight;
 			const width = visibleArea?.width ?? window.innerWidth;
@@ -71,6 +72,7 @@
 			visibleArea?.removeEventListener("resize", fitAboveKeyboard);
 			visibleArea?.removeEventListener("scroll", fitAboveKeyboard);
 			window.removeEventListener("resize", fitAboveKeyboard);
+			document.body.style.touchAction = previousTouchAction;
 			dialog.remove();
 			document.querySelector("canvas")?.focus();
 		}, { once: true });
@@ -80,5 +82,6 @@
 		document.body.append(dialog);
 		fitAboveKeyboard();
 		dialog.showModal();
+		document.body.style.touchAction = "auto";
 	};
 })();
