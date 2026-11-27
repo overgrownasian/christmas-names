@@ -10,6 +10,7 @@ const DISPLAY := preload("res://display.ttf")
 
 var row: BoxContainer
 var stage: Control
+var present_button: Button
 var panel: PanelContainer
 var editor: TextEdit
 var web_editor_button: Button
@@ -24,6 +25,9 @@ var reset_button: Button
 var organizer_button: Button
 var organizer_dialog: AcceptDialog
 var organizer_matches: TextEdit
+var public_toggle: CheckButton
+var footer: Label
+var public_draw := false
 var overlay: ConfirmationDialog
 var roster := PackedStringArray()
 var draw_order: Array[int] = []
@@ -111,6 +115,17 @@ func _ready() -> void:
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hero.add_child(stage)
+	present_button = Button.new()
+	present_button.focus_mode = Control.FOCUS_NONE
+	present_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	present_button.tooltip_text = "Open present"
+	var invisible_style := StyleBoxEmpty.new()
+	for state in ["normal", "hover", "pressed"]:
+		present_button.add_theme_stylebox_override(state, invisible_style)
+	present_button.pressed.connect(open_present)
+	present_button.hide()
+	stage.add_child(present_button)
+	stage.resized.connect(fit_present_button)
 	var machine := label(hero, "✦   THE PRESENT-O-MATIC   ✦", 16, MINT)
 	machine.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
@@ -144,10 +159,17 @@ func _ready() -> void:
 			web_editor_callback = JavaScriptBridge.create_callback(apply_web_roster)
 			web_editor_button = button(body, "Enter names", open_web_roster)
 	count_label = label(body, "", 16, MINT)
+	public_toggle = CheckButton.new()
+	public_toggle.text = "Public draw"
+	public_toggle.custom_minimum_size.y = 42
+	public_toggle.add_theme_font_size_override("font_size", 19)
+	public_toggle.add_theme_color_override("font_color", PAPER)
+	public_toggle.toggled.connect(show_mode_instructions)
+	body.add_child(public_toggle)
 	primary = button(body, "", advance, true)
 	secondary = button(body, "Share gift card", share_card)
 	organizer_button = button(body, "View organizer list", show_organizer_matches)
-	var footer := label(page, "SECRET SANTA  /  ONE DEVICE, PASS IT AROUND", 15, MUTED)
+	footer = label(page, "", 15, MUTED)
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	overlay = ConfirmationDialog.new()
@@ -160,7 +182,7 @@ func _ready() -> void:
 	organizer_dialog = AcceptDialog.new()
 	organizer_dialog.title = "Organizer matches"
 	organizer_dialog.ok_button_text = "Close"
-	organizer_dialog.dialog_text = "Each giver is listed with the person they’re shopping for."
+	organizer_dialog.dialog_text = "Giver → Recipient"
 	organizer_matches = TextEdit.new()
 	organizer_matches.custom_minimum_size = Vector2(180, 160)
 	organizer_matches.editable = false
@@ -176,6 +198,10 @@ func _ready() -> void:
 func layout() -> void:
 	row.vertical = size.x < 850
 	stage.custom_minimum_size.y = 145 if row.vertical else 300
+
+func fit_present_button() -> void:
+	present_button.size = Vector2(238, 218) * stage.gift_scale()
+	present_button.position = (stage.size - present_button.size) * .5
 
 func open_web_roster() -> void:
 	var browser := JavaScriptBridge.get_interface("window")
@@ -216,9 +242,10 @@ func update_count() -> void:
 
 func show_setup() -> void:
 	phase = "setup"
-	badge.text = "SECRET SANTA  /  LOBBY"
+	present_button.hide()
 	title.text = "The Christmas\nName Draw"
-	detail.text = "Add your crew, then pass the device around. Everyone gets a secret match."
+	public_toggle.show()
+	show_mode_instructions(public_toggle.button_pressed)
 	editor.visible = web_editor_button == null
 	if web_editor_button:
 		web_editor_button.show()
@@ -229,6 +256,16 @@ func show_setup() -> void:
 	organizer_button.hide()
 	reset_button.hide()
 	update_count()
+
+func show_mode_instructions(is_public: bool) -> void:
+	if is_public:
+		badge.text = "PUBLIC DRAW  /  LOBBY"
+		detail.text = "Put the game on a shared screen. One person runs the draw and everyone sees the matches."
+		footer.text = "PUBLIC DRAW  /  ONE HOST, ONE SCREEN"
+	else:
+		badge.text = "SECRET SANTA  /  LOBBY"
+		detail.text = "Add your crew, then pass the device around. Everyone gets a secret match."
+		footer.text = "SECRET SANTA  /  ONE DEVICE, PASS IT AROUND"
 
 func make_matches(player_count: int) -> Array[int]:
 	# Reject shuffles with a self-match so all valid assignments are equally likely.
@@ -248,13 +285,18 @@ func make_matches(player_count: int) -> Array[int]:
 
 func show_turn() -> void:
 	phase = "pass"
+	present_button.show()
 	stage.reveal = false
 	stage.recipient = ""
 	stage.burst = -1.0
 	badge.text = "PLAYER %02d / %02d" % [turn + 1, roster.size()]
 	title.text = roster[turn] + "’s turn"
-	detail.text = "Hand the device to " + roster[turn] + " before opening the present."
-	primary.text = "Open my present"
+	if public_draw:
+		detail.text = "Tap the present to reveal who " + roster[turn] + " is shopping for."
+		primary.text = "Reveal match"
+	else:
+		detail.text = "Hand the device to " + roster[turn] + ", then tap the present."
+		primary.text = "Open my present"
 	primary.disabled = false
 	secondary.hide()
 	primary.grab_focus()
@@ -262,6 +304,8 @@ func show_turn() -> void:
 func advance() -> void:
 	match phase:
 		"setup":
+			public_draw = public_toggle.button_pressed
+			public_toggle.hide()
 			roster_draft = editor.text
 			roster = names_from_input()
 			draw_order = make_matches(roster.size())
@@ -278,6 +322,8 @@ func advance() -> void:
 			turn += 1
 			if turn < roster.size():
 				show_turn()
+				if public_draw:
+					open_present()
 			else:
 				phase = "done"
 				stage.reveal = false
@@ -304,10 +350,13 @@ func show_organizer_matches() -> void:
 	organizer_dialog.popup_centered_ratio(.78)
 
 func open_present() -> void:
+	if phase != "pass":
+		return
 	phase = "opening"
+	present_button.hide()
 	primary.disabled = true
 	reset_button.disabled = true
-	detail.text = "The Present-o-Matic is shaking things up…"
+	detail.text = "Drawing for " + roster[turn] + "…" if public_draw else "The Present-o-Matic is shaking things up…"
 	var shake := create_tween()
 	shake.tween_property(stage, "opening", 1.0, .72)
 	await shake.finished
@@ -316,10 +365,15 @@ func open_present() -> void:
 	stage.recipient = recipient
 	stage.reveal = true
 	stage.burst = 0.0
-	badge.text = "YOUR SECRET MATCH"
 	title.text = recipient
-	detail.text = "You're shopping for " + recipient + ". Share the card privately or hide your match before passing the device."
-	primary.text = "Hide my match"
+	if public_draw:
+		badge.text = "PUBLIC MATCH  /  %02d OF %02d" % [turn + 1, roster.size()]
+		detail.text = "%s is shopping for %s." % [roster[turn], recipient]
+		primary.text = "Reveal next match" if turn + 1 < roster.size() else "Finish draw"
+	else:
+		badge.text = "YOUR SECRET MATCH"
+		detail.text = "You're shopping for " + recipient + ". Share the card privately or hide your match before passing the device."
+		primary.text = "Hide my match"
 	primary.disabled = false
 	phase = "result"
 	secondary.disabled = true

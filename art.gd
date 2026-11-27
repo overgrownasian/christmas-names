@@ -105,6 +105,9 @@ func landscape() -> void:
 			var half_width := height * (.20 + tier * .05)
 			poly([[x,top],[x-half_width,top+height*.49],[x+half_width,top+height*.49]], Color("#0b2420"))
 
+func gift_scale() -> float:
+	return clampf(size.y / 365.0, .48, 1.26)
+
 func _draw() -> void:
 	var center := size * .5
 	draw_rect(Rect2(Vector2.ZERO,size), Color("#12342f"))
@@ -135,7 +138,7 @@ func _draw() -> void:
 		var angle := TAU * i / 10.0 + .18
 		var at := center + Vector2.from_angle(angle) * (radius + 8 + i % 3 * 10)
 		sparkle(at, 4 + 4 * absf(sin(elapsed * 1.8 + i)), GOLD if i % 3 == 0 else MINT)
-	var scale_factor := clampf(size.y / 365.0, .48, 1.26)
+	var scale_factor := gift_scale()
 	var bob := sin(elapsed * 2.5) * 6
 	gift(center + Vector2(0,bob + 10), scale_factor, sin(elapsed * 1.75) * .045 + sin(elapsed*52) * opening * .17, 38.0 if reveal else 0.0)
 	if burst >= 0 and burst < 1.8:
