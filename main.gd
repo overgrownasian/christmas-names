@@ -33,6 +33,7 @@ var public_draw := false
 var overlay: ConfirmationDialog
 var roster := PackedStringArray()
 var draw_order: Array[int] = []
+var previous_pairings: Dictionary[String, String] = {}
 var turn := 0
 var phase := "setup"
 var png := PackedByteArray()
@@ -271,8 +272,29 @@ func show_mode_instructions(is_public: bool) -> void:
 		detail.text = "Add your crew, then pass the device around. Everyone gets a secret match."
 		footer.text = "SECRET SANTA  /  ONE DEVICE, PASS IT AROUND"
 
-func make_matches(player_count: int) -> Array[int]:
-	# Reject shuffles with a self-match so all valid assignments are equally likely.
+func draw_matches() -> void:
+	var positions: Dictionary[String, int] = {}
+	for i in range(roster.size()):
+		positions[roster[i].to_lower()] = i
+
+	var previous: Array[int] = []
+	if positions.size() == previous_pairings.size():
+		for giver in roster:
+			var recipient := previous_pairings.get(giver.to_lower(), "") as String
+			if not positions.has(recipient):
+				previous.clear()
+				break
+			previous.append(positions[recipient])
+
+	draw_order = make_matches(roster.size(), previous)
+	previous_pairings.clear()
+	for i in range(roster.size()):
+		previous_pairings[roster[i].to_lower()] = roster[draw_order[i]].to_lower()
+
+func make_matches(player_count: int, previous: Array[int] = []) -> Array[int]:
+	if player_count < 2:
+		return []
+	# Rejection sampling keeps the eligible assignments equally likely.
 	var matches: Array[int] = []
 	for i in range(player_count):
 		matches.append(i)
@@ -283,7 +305,7 @@ func make_matches(player_count: int) -> Array[int]:
 			if matches[i] == i:
 				valid = false
 				break
-		if valid:
+		if valid and (player_count == 2 or matches != previous):
 			return matches
 	return matches
 
@@ -312,7 +334,7 @@ func advance() -> void:
 			public_toggle.hide()
 			roster_draft = editor.text
 			roster = names_from_input()
-			draw_order = make_matches(roster.size())
+			draw_matches()
 			editor.hide()
 			if web_editor_button:
 				web_editor_button.hide()
