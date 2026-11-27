@@ -133,6 +133,7 @@ func _ready() -> void:
 	editor.add_theme_stylebox_override("normal", style(Color("#0a231c"), Color("#60816b"), 9, 12, 8))
 	editor.add_theme_stylebox_override("focus", style(Color.TRANSPARENT, GOLD, 9, 12, 8))
 	editor.text_changed.connect(update_count)
+	editor.text_set.connect(update_count)
 	body.add_child(editor)
 	if OS.has_feature("web"):
 		var browser := JavaScriptBridge.get_interface("window")
@@ -166,7 +167,6 @@ func open_web_roster() -> void:
 func apply_web_roster(arguments: Array) -> void:
 	if phase == "setup" and not arguments.is_empty():
 		editor.text = str(arguments[0])
-		update_count()
 
 func names_from_input() -> PackedStringArray:
 	var names := PackedStringArray()

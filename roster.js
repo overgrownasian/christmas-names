@@ -1,6 +1,6 @@
 (() => {
 	window.hasNorthPoleRosterEditor = () =>
-		matchMedia("(pointer: coarse)").matches &&
+		(matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0) &&
 		typeof window.HTMLDialogElement?.prototype.showModal === "function";
 
 	window.editNorthPoleRoster = (names, save) => {
@@ -35,6 +35,16 @@
 			"border:1px solid #60816b;border-radius:8px;padding:8px",
 		].join(";");
 
+		const count = document.createElement("output");
+		count.setAttribute("for", input.id);
+		count.style.cssText = "color:#a4d9b8;margin-right:auto;align-self:center";
+		function updateCount() {
+			const players = input.value.split("\n").filter((line) => line.trim()).length;
+			count.textContent = `${players} ${players === 1 ? "player" : "players"}`;
+		}
+		input.addEventListener("input", updateCount);
+		updateCount();
+
 		const controls = document.createElement("div");
 		controls.style.cssText = "display:flex;gap:8px;justify-content:flex-end";
 		const cancel = document.createElement("button");
@@ -47,7 +57,7 @@
 		done.type = "submit";
 		done.textContent = "Save names";
 		done.style.cssText = "min-height:44px;padding:4px 12px;border:0;border-radius:8px;background:#ffca70;color:#102b25;font:inherit";
-		controls.append(cancel, done);
+		controls.append(count, cancel, done);
 		form.append(heading, input, controls);
 		dialog.append(form);
 
