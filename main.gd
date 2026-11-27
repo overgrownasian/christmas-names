@@ -21,6 +21,9 @@ var detail: Label
 var primary: Button
 var secondary: Button
 var reset_button: Button
+var organizer_button: Button
+var organizer_dialog: AcceptDialog
+var organizer_matches: TextEdit
 var overlay: ConfirmationDialog
 var roster := PackedStringArray()
 var draw_order: Array[int] = []
@@ -143,6 +146,7 @@ func _ready() -> void:
 	count_label = label(body, "", 16, MINT)
 	primary = button(body, "", advance, true)
 	secondary = button(body, "Share gift card", share_card)
+	organizer_button = button(body, "View organizer list", show_organizer_matches)
 	var footer := label(page, "SECRET SANTA  /  ONE DEVICE, PASS IT AROUND", 15, MUTED)
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
@@ -152,6 +156,19 @@ func _ready() -> void:
 	overlay.ok_button_text = "Restart"
 	overlay.confirmed.connect(reset)
 	add_child(overlay)
+
+	organizer_dialog = AcceptDialog.new()
+	organizer_dialog.title = "Organizer matches"
+	organizer_dialog.ok_button_text = "Close"
+	organizer_dialog.dialog_text = "Each giver is listed with the person they’re shopping for."
+	organizer_matches = TextEdit.new()
+	organizer_matches.custom_minimum_size = Vector2(180, 160)
+	organizer_matches.editable = false
+	organizer_matches.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	organizer_matches.add_theme_font_size_override("font_size", 19)
+	organizer_matches.add_theme_stylebox_override("read_only", style(Color("#0a231c"), Color("#60816b"), 9, 12, 8))
+	organizer_dialog.add_child(organizer_matches)
+	add_child(organizer_dialog)
 	resized.connect(layout)
 	layout()
 	show_setup()
@@ -209,6 +226,7 @@ func show_setup() -> void:
 	count_label.show()
 	primary.text = "Start the draw"
 	secondary.hide()
+	organizer_button.hide()
 	reset_button.hide()
 	update_count()
 
@@ -270,8 +288,20 @@ func advance() -> void:
 				detail.text = "Everyone has a match. Happy gifting!"
 				secondary.hide()
 				primary.text = "Back to lobby"
+				organizer_button.show()
 		"done":
 			reset()
+
+func show_organizer_matches() -> void:
+	if phase != "done":
+		return
+	var matches := PackedStringArray()
+	for i in range(roster.size()):
+		matches.append("%s → %s" % [roster[i], roster[draw_order[i]]])
+	organizer_matches.text = "\n".join(matches)
+	organizer_matches.set_caret_line(0)
+	organizer_matches.set_caret_column(0)
+	organizer_dialog.popup_centered_ratio(.78)
 
 func open_present() -> void:
 	phase = "opening"
@@ -344,6 +374,8 @@ func share_card() -> void:
 		picker.popup_centered_ratio(.65)
 
 func reset() -> void:
+	organizer_dialog.hide()
+	organizer_matches.clear()
 	png.clear()
 	turn = 0
 	roster.clear()
