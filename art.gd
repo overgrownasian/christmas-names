@@ -51,13 +51,34 @@ func gift(at: Vector2, scale_factor: float, angle: float, lift: float) -> void:
 	draw_rect(Rect2(-17,-85,34,32), GOLD)
 	draw_line(Vector2(-107,-82),Vector2(107,-82),Color("#ffad90"),2,true)
 
+func fitted_font_size(value: String, font_size: int, max_width: float) -> int:
+	while font_size > 12 and FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > max_width:
+		font_size -= 1
+	return font_size
+
 func centered(value: String, top: float, font_size: int, color: Color) -> void:
-	var actual_size := font_size
-	while actual_size > 12 and FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, actual_size).x > size.x - 100:
-		actual_size -= 1
+	var actual_size := fitted_font_size(value, font_size, size.x - 100)
 	var width := FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, actual_size).x
 	draw_string(FONT, Vector2((size.x - width) * .5, top + FONT.get_ascent(actual_size)),
 		value, HORIZONTAL_ALIGNMENT_LEFT, -1, actual_size, color)
+
+func draw_recipient(center: Vector2) -> void:
+	var progress := clampf(burst / .55, 0.0, 1.0)
+	var rise := 1.0 - pow(1.0 - progress, 3.0)
+	var start := center.y - 12.0
+	var target := clampf(center.y - 132.0, 30.0, size.y - 30.0)
+	var position_on_stage := Vector2(center.x, lerpf(start, target, rise))
+	var font_size := fitted_font_size(recipient, 44 if size.y >= 240 else 30, size.x - 56)
+	var text_size := FONT.get_string_size(recipient, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var tag_size := text_size + Vector2(38, 12)
+	var tag := Rect2(-tag_size * .5, tag_size)
+	var pop := lerpf(.5, 1.0, rise) + .13 * sin(progress * PI)
+	draw_set_transform(position_on_stage, -.14 * sin(progress * TAU), Vector2.ONE * pop)
+	draw_rect(Rect2(tag.position + Vector2(0, 4), tag.size), INK)
+	draw_rect(tag, INK)
+	draw_rect(tag, GOLD, false, 2)
+	draw_string(FONT, Vector2(-text_size.x * .5, -text_size.y * .5 + FONT.get_ascent(font_size)),
+		recipient, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, PAPER)
 
 func landscape() -> void:
 	for band in range(14):
@@ -125,4 +146,6 @@ func _draw() -> void:
 			var color: Color = [GOLD, MINT, RED, PAPER][i % 4]
 			color.a = 1.0 - burst / 1.8
 			draw_rect(Rect2(-3,-5,6,10), color)
+	if reveal and not recipient.is_empty():
+		draw_recipient(center)
 	draw_set_transform(Vector2.ZERO)

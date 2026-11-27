@@ -231,6 +231,7 @@ func make_matches(player_count: int) -> Array[int]:
 func show_turn() -> void:
 	phase = "pass"
 	stage.reveal = false
+	stage.recipient = ""
 	stage.burst = -1.0
 	badge.text = "PLAYER %02d / %02d" % [turn + 1, roster.size()]
 	title.text = roster[turn] + "’s turn"
@@ -262,6 +263,7 @@ func advance() -> void:
 			else:
 				phase = "done"
 				stage.reveal = false
+				stage.recipient = ""
 				stage.burst = -1
 				badge.text = "DRAW COMPLETE"
 				title.text = "All wrapped up!"
@@ -280,9 +282,10 @@ func open_present() -> void:
 	shake.tween_property(stage, "opening", 1.0, .72)
 	await shake.finished
 	stage.opening = 0.0
+	var recipient := roster[draw_order[turn]]
+	stage.recipient = recipient
 	stage.reveal = true
 	stage.burst = 0.0
-	var recipient := roster[draw_order[turn]]
 	badge.text = "YOUR SECRET MATCH"
 	title.text = recipient
 	detail.text = "You're shopping for " + recipient + ". Share the card privately or hide your match before passing the device."
@@ -346,5 +349,6 @@ func reset() -> void:
 	roster.clear()
 	draw_order.clear()
 	stage.reveal = false
+	stage.recipient = ""
 	stage.burst = -1
 	show_setup()
