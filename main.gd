@@ -1,6 +1,8 @@
 extends Control
 
 const Art := preload("res://art.gd")
+const DrawRestrictions := preload("res://draw_restrictions.gd")
+const RestrictedMatching := preload("res://restricted_matching.gd")
 const GOLD := Color("#ffca70")
 const PAPER := Color("#fff2d4")
 const MINT := Color("#a4d9b8")
@@ -19,6 +21,8 @@ var count_label: Label
 var badge: Label
 var title: Label
 var detail: Label
+var restrictions_button: Button
+var restrictions_dialog: DrawRestrictions
 var primary: Button
 var secondary: Button
 var reset_button: Button
@@ -168,7 +172,15 @@ func _ready() -> void:
 	public_toggle.add_theme_font_size_override("font_size", 19)
 	public_toggle.add_theme_color_override("font_color", PAPER)
 	public_toggle.toggled.connect(show_mode_instructions)
-	body.add_child(public_toggle)
+	var draw_options := HBoxContainer.new()
+	draw_options.add_theme_constant_override("separation", 10)
+	body.add_child(draw_options)
+	public_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	draw_options.add_child(public_toggle)
+	restrictions_button = button(draw_options, "Draw restrictions", show_draw_restrictions)
+	restrictions_dialog = DrawRestrictions.new()
+	restrictions_dialog.rules_changed.connect(update_count)
+	add_child(restrictions_dialog)
 	primary = button(body, "", advance, true)
 	secondary = button(body, "Share gift card", share_card)
 	organizer_button = button(body, "View organizer list", show_organizer_matches)
@@ -242,6 +254,9 @@ func update_count() -> void:
 	count_label.text = "%d players • 2 minimum" % names.size() if problem.is_empty() else problem
 	count_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	primary.disabled = names.size() < 2 or not problem.is_empty()
+	restrictions_button.disabled = primary.disabled
+	var restriction_count := restrictions_dialog.count_for(names)
+	restrictions_button.text = "Draw restrictions (%d)" % restriction_count if restriction_count else "Draw restrictions"
 	if web_editor_button:
 		web_editor_button.text = "Enter names" if names.is_empty() else "Edit names"
 
@@ -249,7 +264,7 @@ func show_setup() -> void:
 	phase = "setup"
 	present_button.hide()
 	title.text = "The Christmas\nName Draw"
-	public_toggle.show()
+	public_toggle.get_parent().show()
 	show_mode_instructions(public_toggle.button_pressed)
 	editor.visible = web_editor_button == null
 	if web_editor_button:
@@ -272,7 +287,10 @@ func show_mode_instructions(is_public: bool) -> void:
 		detail.text = "Add your crew, then pass the device around. Everyone gets a secret match."
 		footer.text = "SECRET SANTA  /  ONE DEVICE, PASS IT AROUND"
 
-func draw_matches() -> void:
+func show_draw_restrictions() -> void:
+	restrictions_dialog.open_for(names_from_input())
+
+func draw_matches() -> bool:
 	var positions: Dictionary[String, int] = {}
 	for i in range(roster.size()):
 		positions[roster[i].to_lower()] = i
@@ -286,10 +304,27 @@ func draw_matches() -> void:
 				break
 			previous.append(positions[recipient])
 
-	draw_order = make_matches(roster.size(), previous)
+	var choices: Array[Array] = []
+	var has_restrictions := false
+	for giver in roster.size():
+		var blocked: Dictionary = restrictions_dialog.rules.get(roster[giver].to_lower(), {})
+		var allowed: Array[int] = []
+		for recipient in roster.size():
+			if giver == recipient:
+				continue
+			if blocked.has(roster[recipient].to_lower()):
+				has_restrictions = true
+			else:
+				allowed.append(recipient)
+		choices.append(allowed)
+
+	draw_order = RestrictedMatching.draw(choices, previous) if has_restrictions else make_matches(roster.size(), previous)
+	if draw_order.is_empty():
+		return false
 	previous_pairings.clear()
 	for i in range(roster.size()):
 		previous_pairings[roster[i].to_lower()] = roster[draw_order[i]].to_lower()
+	return true
 
 func make_matches(player_count: int, previous: Array[int] = []) -> Array[int]:
 	if player_count < 2:
@@ -330,11 +365,13 @@ func show_turn() -> void:
 func advance() -> void:
 	match phase:
 		"setup":
-			public_draw = public_toggle.button_pressed
-			public_toggle.hide()
-			roster_draft = editor.text
 			roster = names_from_input()
-			draw_matches()
+			if not draw_matches():
+				count_label.text = "No complete draw fits these restrictions. Remove a restriction and try again."
+				return
+			public_draw = public_toggle.button_pressed
+			public_toggle.get_parent().hide()
+			roster_draft = editor.text
 			editor.hide()
 			if web_editor_button:
 				web_editor_button.hide()
