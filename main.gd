@@ -12,6 +12,8 @@ var row: BoxContainer
 var stage: Control
 var panel: PanelContainer
 var editor: TextEdit
+var web_editor_button: Button
+var web_editor_callback: JavaScriptObject
 var count_label: Label
 var badge: Label
 var title: Label
@@ -132,6 +134,11 @@ func _ready() -> void:
 	editor.add_theme_stylebox_override("focus", style(Color.TRANSPARENT, GOLD, 9, 12, 8))
 	editor.text_changed.connect(update_count)
 	body.add_child(editor)
+	if OS.has_feature("web"):
+		var browser := JavaScriptBridge.get_interface("window")
+		if browser.hasNorthPoleRosterEditor != null and browser.hasNorthPoleRosterEditor():
+			web_editor_callback = JavaScriptBridge.create_callback(apply_web_roster)
+			web_editor_button = button(body, "Enter names", open_web_roster)
 	count_label = label(body, "", 16, MINT)
 	primary = button(body, "", advance, true)
 	secondary = button(body, "Share gift card", share_card)
@@ -151,6 +158,15 @@ func _ready() -> void:
 func layout() -> void:
 	row.vertical = size.x < 850
 	stage.custom_minimum_size.y = 145 if row.vertical else 300
+
+func open_web_roster() -> void:
+	var browser := JavaScriptBridge.get_interface("window")
+	browser.editNorthPoleRoster(editor.text, web_editor_callback)
+
+func apply_web_roster(arguments: Array) -> void:
+	if phase == "setup" and not arguments.is_empty():
+		editor.text = str(arguments[0])
+		update_count()
 
 func names_from_input() -> PackedStringArray:
 	var names := PackedStringArray()
@@ -178,13 +194,17 @@ func update_count() -> void:
 	count_label.text = "%d players • 2 minimum" % names.size() if problem.is_empty() else problem
 	count_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	primary.disabled = names.size() < 2 or not problem.is_empty()
+	if web_editor_button:
+		web_editor_button.text = "Enter names" if names.is_empty() else "Edit names"
 
 func show_setup() -> void:
 	phase = "setup"
 	badge.text = "SECRET SANTA  /  LOBBY"
 	title.text = "The Christmas\nName Draw"
 	detail.text = "Add your crew, then pass the device around. Everyone gets a secret match."
-	editor.show()
+	editor.visible = web_editor_button == null
+	if web_editor_button:
+		web_editor_button.show()
 	editor.text = roster_draft
 	count_label.show()
 	primary.text = "Start the draw"
@@ -227,6 +247,8 @@ func advance() -> void:
 			roster = names_from_input()
 			draw_order = make_matches(roster.size())
 			editor.hide()
+			if web_editor_button:
+				web_editor_button.hide()
 			count_label.hide()
 			reset_button.show()
 			show_turn()
