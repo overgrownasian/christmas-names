@@ -44,6 +44,14 @@
 		dialog.showModal();
 	}
 
+	window.copyNorthPoleText = (text, complete) => {
+		if (!navigator.clipboard?.writeText) {
+			complete(false);
+			return;
+		}
+		navigator.clipboard.writeText(text).then(() => complete(true), () => complete(false));
+	};
+
 	window.shareNorthPoleCard = (
 		base64,
 		filename = "north-pole-gift-card.png",

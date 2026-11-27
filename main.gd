@@ -8,11 +8,15 @@ const PAPER := Color("#fff2d4")
 const MINT := Color("#a4d9b8")
 const MUTED := Color("#9fbbb0")
 const INK := Color("#102b25")
+const PRESENT_TAP_INTERVAL_MS := 500
 const DISPLAY := preload("res://display.ttf")
 
 var row: BoxContainer
 var stage: Control
 var present_button: Button
+var present_taps := 0
+var last_present_tap := 0
+var tap_shake: Tween
 var panel: PanelContainer
 var editor: TextEdit
 var web_editor_button: Button
@@ -30,6 +34,11 @@ var organizer_button: Button
 var organizer_dialog: AcceptDialog
 var organizer_matches: TextEdit
 var organizer_share_button: Button
+var organizer_copy_button: Button
+var organizer_copy_callback: JavaScriptObject
+var organizer_tabs: TabContainer
+var organizer_preview_scroll: ScrollContainer
+var organizer_preview: TextureRect
 var organizer_png := PackedByteArray()
 var public_toggle: CheckButton
 var footer: Label
@@ -125,11 +134,11 @@ func _ready() -> void:
 	present_button = Button.new()
 	present_button.focus_mode = Control.FOCUS_NONE
 	present_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	present_button.tooltip_text = "Open present"
+	present_button.tooltip_text = "Tap to shake. Tap three times quickly to open."
 	var invisible_style := StyleBoxEmpty.new()
 	for state in ["normal", "hover", "pressed"]:
 		present_button.add_theme_stylebox_override(state, invisible_style)
-	present_button.pressed.connect(open_present)
+	present_button.pressed.connect(tap_present)
 	present_button.hide()
 	stage.add_child(present_button)
 	stage.resized.connect(fit_present_button)
@@ -197,14 +206,33 @@ func _ready() -> void:
 	organizer_dialog = AcceptDialog.new()
 	organizer_dialog.title = "Organizer matches"
 	organizer_dialog.ok_button_text = "Close"
-	organizer_dialog.dialog_text = "Giver → Recipient"
+	organizer_tabs = TabContainer.new()
+	organizer_tabs.custom_minimum_size = Vector2(220, 180)
+	organizer_dialog.add_child(organizer_tabs)
+
+	organizer_preview_scroll = ScrollContainer.new()
+	organizer_preview_scroll.name = "Card"
+	organizer_preview_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	organizer_preview_scroll.resized.connect(fit_organizer_preview)
+	organizer_tabs.add_child(organizer_preview_scroll)
+	organizer_preview = TextureRect.new()
+	organizer_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	organizer_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	organizer_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	organizer_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	organizer_preview_scroll.add_child(organizer_preview)
+
 	organizer_matches = TextEdit.new()
-	organizer_matches.custom_minimum_size = Vector2(180, 160)
+	organizer_matches.name = "Text"
 	organizer_matches.editable = false
 	organizer_matches.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	organizer_matches.add_theme_font_size_override("font_size", 19)
 	organizer_matches.add_theme_stylebox_override("read_only", style(Color("#0a231c"), Color("#60816b"), 9, 12, 8))
-	organizer_dialog.add_child(organizer_matches)
+	organizer_tabs.add_child(organizer_matches)
+	organizer_copy_button = organizer_dialog.add_button("Copy text", false)
+	organizer_copy_button.pressed.connect(copy_organizer_text)
+	if OS.has_feature("web"):
+		organizer_copy_callback = JavaScriptBridge.create_callback(organizer_copy_finished)
 	organizer_share_button = organizer_dialog.add_button("Share image", true)
 	organizer_share_button.pressed.connect(share_organizer_card)
 	add_child(organizer_dialog)
@@ -346,6 +374,7 @@ func make_matches(player_count: int, previous: Array[int] = []) -> Array[int]:
 
 func show_turn() -> void:
 	phase = "pass"
+	present_taps = 0
 	present_button.show()
 	stage.reveal = false
 	stage.recipient = ""
@@ -353,10 +382,10 @@ func show_turn() -> void:
 	badge.text = "PLAYER %02d / %02d" % [turn + 1, roster.size()]
 	title.text = roster[turn] + "’s turn"
 	if public_draw:
-		detail.text = "Tap the present to reveal who " + roster[turn] + " is shopping for."
+		detail.text = "Tap the present to shake it. Three quick taps reveal the match."
 		primary.text = "Reveal match"
 	else:
-		detail.text = "Hand the device to " + roster[turn] + ", then tap the present."
+		detail.text = "Hand the device to " + roster[turn] + ". Three quick taps open the present."
 		primary.text = "Open my present"
 	primary.disabled = false
 	secondary.hide()
@@ -410,6 +439,9 @@ func show_organizer_matches() -> void:
 	organizer_matches.text = "\n".join(matches)
 	organizer_matches.set_caret_line(0)
 	organizer_matches.set_caret_column(0)
+	organizer_tabs.current_tab = 0
+	organizer_preview_scroll.scroll_vertical = 0
+	organizer_copy_button.text = "Copy text"
 	organizer_dialog.popup_centered_ratio(.78)
 	organizer_share_button.disabled = organizer_png.is_empty()
 	if organizer_png.is_empty():
@@ -421,11 +453,65 @@ func show_organizer_matches() -> void:
 		if phase == "done":
 			organizer_png = image_bytes
 			organizer_share_button.disabled = organizer_png.is_empty()
+			var image := Image.new()
+			if image.load_png_from_buffer(organizer_png) == OK:
+				organizer_preview.texture = ImageTexture.create_from_image(image)
+				fit_organizer_preview()
+			else:
+				organizer_tabs.current_tab = 1
+
+func fit_organizer_preview() -> void:
+	if not is_instance_valid(organizer_preview) or not organizer_preview.texture:
+		return
+	var texture_size := organizer_preview.texture.get_size()
+	var scroll_bar_width := organizer_preview_scroll.get_v_scroll_bar().get_combined_minimum_size().x
+	var width := maxf(0.0, organizer_preview_scroll.size.x - scroll_bar_width)
+	organizer_preview.custom_minimum_size.y = width * texture_size.y / texture_size.x
+
+func copy_organizer_text() -> void:
+	if phase != "done":
+		return
+	if OS.has_feature("web"):
+		var browser := JavaScriptBridge.get_interface("window")
+		if browser.copyNorthPoleText != null:
+			browser.copyNorthPoleText(organizer_matches.text, organizer_copy_callback)
+			return
+	DisplayServer.clipboard_set(organizer_matches.text)
+	organizer_copy_button.text = "Copied"
+
+func organizer_copy_finished(arguments: Array) -> void:
+	if phase != "done" or not organizer_dialog.visible:
+		return
+	if not arguments.is_empty() and arguments[0]:
+		organizer_copy_button.text = "Copied"
+	else:
+		organizer_tabs.current_tab = 1
+		organizer_matches.select_all()
+		organizer_matches.grab_focus()
+		organizer_copy_button.text = "Retry copy"
+
+func tap_present() -> void:
+	if phase != "pass":
+		return
+	var now := Time.get_ticks_msec()
+	present_taps = 1 if now - last_present_tap > PRESENT_TAP_INTERVAL_MS else present_taps + 1
+	last_present_tap = now
+	if present_taps == 3:
+		open_present()
+		return
+	if tap_shake and tap_shake.is_valid():
+		tap_shake.kill()
+	stage.opening = .8
+	tap_shake = create_tween()
+	tap_shake.tween_property(stage, "opening", 0.0, .28)
 
 func open_present() -> void:
 	if phase != "pass":
 		return
 	phase = "opening"
+	present_taps = 0
+	if tap_shake and tap_shake.is_valid():
+		tap_shake.kill()
 	present_button.hide()
 	primary.disabled = true
 	reset_button.disabled = true
@@ -513,11 +599,16 @@ func share_png(image_bytes: PackedByteArray, filename: String, caption: String, 
 func reset() -> void:
 	organizer_dialog.hide()
 	organizer_matches.clear()
+	organizer_preview.texture = null
+	organizer_preview.custom_minimum_size.y = 0
 	organizer_png.clear()
 	png.clear()
 	turn = 0
 	roster.clear()
 	draw_order.clear()
+	if tap_shake and tap_shake.is_valid():
+		tap_shake.kill()
+	stage.opening = 0.0
 	stage.reveal = false
 	stage.recipient = ""
 	stage.burst = -1
